@@ -27,7 +27,7 @@ a { color: var(--green); }
 .muted { color: var(--muted); }
 .small { font-size: 0.85rem; }
 .lede { color: var(--muted); margin: 0; max-width: 60ch; }
-.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.visually-hidden { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* Header + nav */
 .site-header { background: var(--green); color: #f5f1e6; padding: 0.9rem 1.25rem; }
@@ -37,7 +37,8 @@ a { color: var(--green); }
 .household { font-size: 0.9rem; opacity: 0.85; }
 nav { max-width: 1080px; margin: 0 auto; padding: 0 1.25rem; background: var(--green); }
 nav ul { list-style: none; margin: 0; padding: 0 0 0.6rem; display: flex; flex-wrap: wrap; gap: 0.35rem; }
-nav a { display: block; padding: 0.4rem 0.85rem; border-radius: 999px; color: #e9e4d6; text-decoration: none; font-size: 0.95rem; }
+nav a { display: flex; align-items: center; gap: 0.4rem; padding: 0.4rem 0.85rem; border-radius: 999px; color: #e9e4d6; text-decoration: none; font-size: 0.95rem; }
+nav a svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 nav a:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
 nav a.active { background: var(--gold); color: var(--ink); font-weight: 600; }
 
@@ -47,6 +48,7 @@ main { max-width: 1080px; margin: 0 auto; padding: 1.5rem 1.25rem 2.5rem; }
 
 /* Cards + grids */
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 1.25rem; margin-bottom: 1.25rem; }
+.stat-grid.two { grid-template-columns: 1fr 1fr; }
 .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
 .grid-2 > .card { margin-bottom: 0; }
@@ -130,18 +132,77 @@ input:focus, select:focus { outline: 2px solid var(--green); outline-offset: 1px
 .site-footer { max-width: 1080px; margin: 0 auto; padding: 0 1.25rem 2rem; color: var(--muted); font-size: 0.9rem; display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; justify-content: space-between; align-items: center; }
 .site-footer button { font: inherit; }
 
+.stat-value, .tx-amt, .budget-top, .goal-amount .big, .tx-table td, .merchant-amt { font-variant-numeric: tabular-nums; }
+.up-text { color: var(--green); font-weight: 600; }
+.down-text { color: var(--red); font-weight: 600; }
+
+/* Elegant section heads: small caps eyebrow + gold rule under the title */
+.eyebrow { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--amber); font-weight: 700; margin: 0 0 0.15rem; }
+.section-head { margin-bottom: 0.75rem; }
+.section-head h2 { margin-bottom: 0.15rem; padding-bottom: 0.45rem; border-bottom: 2px solid var(--gold); display: inline-block; }
+.section-head .muted { margin: 0.2rem 0 0; }
+
+/* Second KPI row + 3-column grids */
+.kpi-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.25rem; }
+.kpi-row .card { margin-bottom: 0; }
+.kpi-row .stat-value { font-size: 1.55rem; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; margin-bottom: 1.25rem; }
+.grid-3 > .card { margin-bottom: 0; }
+
+/* Status pills */
+.pill { display: inline-block; font-size: 0.8rem; font-weight: 600; border-radius: 999px; padding: 0.15rem 0.6rem; white-space: nowrap; }
+.pill.paid { background: #e7efe9; color: #1e4d3b; }
+.pill.upcoming { background: #f3ecd4; color: #7a5c00; }
+.pill.overdue { background: #fbeeea; color: #a33b2e; }
+.pill.due-today { background: #fdf3d7; color: #a97b12; }
+.pill.unpaid { background: #f0ece3; color: #6b655c; }
+
+/* Compare strip + deltas */
+.compare-strip { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; align-items: center; }
+.compare-cells { display: flex; flex-wrap: wrap; gap: 0.5rem 2rem; }
+.compare-cells span { font-size: 0.95rem; }
+.delta { font-size: 0.85rem; font-weight: 600; }
+.delta.up { color: var(--green); }
+.delta.down { color: var(--red); }
+
+/* Bill list on the dashboard */
+.bill-list { list-style: none; margin: 0 0 1rem; padding: 0; }
+.bill-list li { display: flex; align-items: center; gap: 0.7rem; padding: 0.6rem 0; border-bottom: 1px solid var(--line); }
+.bill-list li:last-child { border-bottom: 0; }
+
+/* Net worth hero */
+.networth-hero { text-align: center; padding: 1.5rem 1.25rem; border-top: 3px solid var(--gold); }
+.networth-big { font-family: var(--serif); font-size: 2.6rem; font-weight: 700; margin: 0.25rem 0 0.35rem; color: var(--green); font-variant-numeric: tabular-nums; }
+
+/* Horizontal merchant bars */
+.merchant-bars { list-style: none; margin: 0; padding: 0; }
+.merchant-bars li { display: grid; grid-template-columns: minmax(120px, 1fr) 1.4fr auto; gap: 0.6rem; align-items: center; padding: 0.45rem 0; border-bottom: 1px solid var(--line); }
+.merchant-bars li:last-child { border-bottom: 0; }
+.merchant-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.merchant-bar { height: 10px; background: #efe9dc; border-radius: 999px; overflow: hidden; }
+.merchant-bar span { display: block; height: 100%; background: var(--green); border-radius: 999px; }
+.merchant-amt { font-weight: 600; white-space: nowrap; }
+
+.compare-table td:first-child { font-weight: 600; }
+
 @media (max-width: 760px) {
   .stat-grid { grid-template-columns: 1fr 1fr; }
   .grid-2, .goal-grid { grid-template-columns: 1fr; }
+  .kpi-row { grid-template-columns: 1fr 1fr; }
+  .grid-3 { grid-template-columns: 1fr; }
   h1 { font-size: 1.6rem; }
   .stat-value { font-size: 1.6rem; }
   .form-grid { grid-template-columns: 1fr; }
   .legend { columns: 1; }
   .tx-table .row-actions { display: flex; flex-direction: column; gap: 0.3rem; }
+  .merchant-bars li { grid-template-columns: 1fr auto; }
+  .merchant-bar { grid-column: 1 / -1; order: 3; }
 }
 @media (max-width: 420px) {
   .stat-grid { grid-template-columns: 1fr 1fr; gap: 0.6rem; }
   .card { padding: 1rem; }
   main { padding: 1rem 0.8rem 2rem; }
   .stat-value { font-size: 1.35rem; }
+  .filters label { flex: 1 1 100%; min-width: 0; }
+  .filters input[type="search"] { min-width: 0; }
 }

@@ -1,9 +1,9 @@
 // Ledger House — router + event delegation. No network, no eval.
 // window.__shotReady is false while a page renders and true once it is on
 // screen, so a screenshot script knows when to capture.
-import { CURRENT_MONTH, MONTHS } from './data.js';
+import { CURRENT_MONTH, MONTHS, BILLS, TODAY } from './data.js';
 import { loadState, saveState, resetState } from './store.js';
-import { dashboard, transactions, budgets, goals, reports, notFound } from './views.js';
+import { dashboard, transactions, budgets, goals, bills, networth, reports, notFound } from './views.js';
 
 const app = document.getElementById('app');
 let state = loadState();
@@ -14,6 +14,9 @@ const ui = {
   formType: 'expense',
   editingBudget: null,
   txFilter: { month: CURRENT_MONTH, category: 'all', type: 'all', q: '', sort: 'date-desc' },
+  compareA: CURRENT_MONTH,
+  compareB: '2026-10',
+  deepDive: 'Groceries',
   notice: '',
 };
 
@@ -22,6 +25,8 @@ function route() {
   if (hash.startsWith('#/transactions')) return 'transactions';
   if (hash.startsWith('#/budgets')) return 'budgets';
   if (hash.startsWith('#/goals')) return 'goals';
+  if (hash.startsWith('#/bills')) return 'bills';
+  if (hash.startsWith('#/net-worth')) return 'net-worth';
   if (hash.startsWith('#/reports')) return 'reports';
   if (hash === '#/' || hash === '' || hash === '#') return 'dashboard';
   return 'unknown';
@@ -39,6 +44,8 @@ function render() {
   else if (r === 'transactions') { html = transactions(state, ui); title = 'Transactions | Ledger House'; }
   else if (r === 'budgets') { html = budgets(state, ui); title = 'Budgets | Ledger House'; }
   else if (r === 'goals') { html = goals(state, ui); title = 'Savings Goals | Ledger House'; }
+  else if (r === 'bills') { html = bills(state, ui); title = 'Bill Tracker | Ledger House'; }
+  else if (r === 'net-worth') { html = networth(state, ui); title = 'Net Worth | Ledger House'; }
   else if (r === 'reports') { html = reports(state, ui); title = 'Reports | Ledger House'; }
   else { html = notFound(); title = 'Not found | Ledger House'; }
   document.title = title;
@@ -71,6 +78,9 @@ document.addEventListener('change', (e) => {
   else if (action === 'filter-category') { ui.txFilter.category = el.value; render(); }
   else if (action === 'filter-type') { ui.txFilter.type = el.value; render(); }
   else if (action === 'filter-sort') { ui.txFilter.sort = el.value; render(); }
+  else if (action === 'compare-a') { ui.compareA = el.value; render(); }
+  else if (action === 'compare-b') { ui.compareB = el.value; render(); }
+  else if (action === 'deep-dive') { ui.deepDive = el.value; render(); }
   else if (action === 'tx-type') {
     ui.formType = el.value;
     // Swap the category options to match the chosen type without losing the rest of the form.
@@ -125,6 +135,25 @@ document.addEventListener('click', (e) => {
     ui.editingBudget = el.dataset.category; render();
   } else if (action === 'cancel-budget') {
     ui.editingBudget = null; render();
+  } else if (action === 'pay-bill') {
+    const bill = BILLS.find((b) => b.id === el.dataset.bill);
+    if (bill) {
+      const already = state.transactions.some(
+        (t) => t.type === 'expense' && t.date.slice(0, 7) === ui.month && t.merchant === bill.merchant,
+      );
+      if (!already) {
+        state.transactions.push({
+          id: state.nextId++, date: TODAY, type: 'expense',
+          category: bill.category, merchant: bill.merchant,
+          note: `${bill.note || bill.name} — marked as paid`, amount: bill.amount,
+        });
+        state.transactions.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.id - a.id));
+        saveState(state);
+        ui.month = CURRENT_MONTH;
+        setNotice(`Marked “${bill.merchant}” as paid — $${bill.amount.toFixed(2)} recorded on ${TODAY}. All totals updated.`);
+      }
+    }
+    render();
   }
 });
 

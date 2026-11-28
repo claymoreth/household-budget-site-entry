@@ -1,9 +1,14 @@
-// The five views. Every number comes from store.js totals over the same
+// The seven views. Every number comes from store.js totals over the same
 // transaction list, so dashboard, budgets and reports can never disagree.
-import { MONTHS, CURRENT_MONTH, EXPENSE_CATEGORIES, INCOME_CATEGORIES, ALL_CATEGORIES, CATEGORY_COLORS } from './data.js';
+import { MONTHS, CURRENT_MONTH, EXPENSE_CATEGORIES, INCOME_CATEGORIES, ALL_CATEGORIES, CATEGORY_COLORS, BILLS, DEBTS, TODAY } from './data.js';
 import { money, money0, monthLabel, monthShort, formatDate, pct, esc } from './format.js';
-import { monthTotals, spendingByCategory, budgetStatus, savingsRate, totalGoalsSaved, availableCash, totalsAllTime } from './store.js';
-import { barChart, groupedBarChart, donutChart } from './charts.js';
+import {
+  monthTotals, spendingByCategory, budgetStatus, savingsRate, totalGoalsSaved,
+  availableCash, totalsAllTime, billsForMonth, billsSummary, billsDueThisWeek,
+  netWorth, netWorthTrend, totalSavedAllMonths, avgDailySpend, debtSchedule,
+  totalDebtNow, topMerchants, weekdayWeekend, categoryMonthly, topMerchantsForCategory,
+} from './store.js';
+import { barChart, groupedBarChart, donutChart, lineChart } from './charts.js';
 
 export function monthSelect(current, action) {
   return `<label class="month-switch">Month <select data-action="${action}" aria-label="Choose month">`
@@ -17,20 +22,62 @@ function progressBar(used, total, tone) {
   return `<div class="bar" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100"><span class="${cls}" style="width:${Math.min(100, p)}%"></span></div>`;
 }
 
+function pill(status) {
+  const cls = { Paid: 'paid', Upcoming: 'upcoming', Overdue: 'overdue', 'Due today': 'due-today', Unpaid: 'unpaid' }[status] || 'upcoming';
+  return `<span class="pill ${cls}">${esc(status)}</span>`;
+}
+
+function deltaLine(now, prev, suffix = '%') {
+  if (!prev) return '<span class="muted">— no previous month</span>';
+  const d = Math.round(((now - prev) / Math.abs(prev)) * 1000) / 10;
+  const cls = d > 0 ? 'up' : d < 0 ? 'down' : '';
+  const arrow = d > 0 ? '▲' : d < 0 ? '▼' : '—';
+  return `<span class="delta ${cls}">${arrow} ${Math.abs(d)}${suffix} vs last month</span>`;
+}
+
+function sectionHead(eyebrow, title, sub) {
+  return `<div class="section-head"><p class="eyebrow">${esc(eyebrow)}</p><h2>${esc(title)}</h2>${sub ? `<p class="muted small">${sub}</p>` : ''}</div>`;
+}
+
 export function dashboard(state, ui) {
   const m = ui.month;
   const t = monthTotals(state, m);
   const rate = savingsRate(state, m);
   const spent = spendingByCategory(state, m);
   const topCats = Object.entries(spent).sort((a, b) => b[1] - a[1]).slice(0, 7);
-  const recent = [...state.transactions].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 6);
+  const recent = [...state.transactions].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 8);
   const budgets = budgetStatus(state, m).sort((a, b) => (b.used / b.budget) - (a.used / a.budget)).slice(0, 4);
   const avail = availableCash(state);
   const txCount = state.transactions.filter((x) => x.date.slice(0, 7) === m).length;
+  const nw = netWorth(state);
+  const totalSaved = totalSavedAllMonths(state);
+  const daily = avgDailySpend(state, m);
+  const dueWeek = billsDueThisWeek(state);
+  const dueWeekTotal = dueWeek.reduce((s, r) => s + r.amount, 0);
+  const idx = MONTHS.indexOf(m);
+  const prev = idx > 0 ? monthTotals(state, MONTHS[idx - 1]) : null;
+  const prevRate = idx > 0 ? savingsRate(state, MONTHS[idx - 1]) : null;
+  const income11 = MONTHS.map((mo) => monthTotals(state, mo).income);
+  const expense11 = MONTHS.map((mo) => monthTotals(state, mo).expense);
+  const rates11 = MONTHS.map((mo) => savingsRate(state, mo));
+  const upcoming = billsForMonth(state, m)
+    .filter((r) => r.status !== 'Paid')
+    .sort((a, b) => a.bill.day - b.bill.day)
+    .slice(0, 5);
+  const biggest = topCats[0];
+  const insights = [];
+  if (biggest) insights.push(`Biggest spend in ${monthLabel(m)}: ${biggest[0]} at ${money(biggest[1])} — ${pct(biggest[1], t.expense)}% of all spending.`);
+  if (prev) insights.push(`Spending is ${t.expense > prev.expense ? 'up' : 'down'} ${money(Math.abs(t.expense - prev.expense))} vs ${monthLabel(MONTHS[idx - 1])}, while income is ${t.income > prev.income ? 'up' : 'down'} ${money(Math.abs(t.income - prev.income))}.`);
+  const over = budgetStatus(state, m).filter((b) => b.remaining < 0);
+  insights.push(over.length ? `${over.length} categor${over.length === 1 ? 'y is' : 'ies are'} over budget this month: ${over.map((b) => b.category).join(', ')}.`
+    : `Every budget is on track this month — no category is over its limit.`);
+  insights.push(`At ${money(daily)} a day, a full 30-day month at this pace would reach ${money(daily * 30)} of spending.`);
+  insights.push(`Net worth is ${money(nw.netWorth)} — ${money(nw.cash)} cash on hand against ${money(nw.debts)} of debt.`);
 
   return `
   <section class="page-head">
-    <div><h1>Good evening, Marlows</h1>
+    <div><p class="eyebrow">The Marlow Household · ${state.transactions.length} transactions · Jan – Nov 2026</p>
+    <h1>Good evening, Marlows</h1>
     <p class="lede">Your household at a glance — every figure below is calculated live from your ${txCount} transactions in ${monthLabel(m)}.</p></div>
     ${monthSelect(m, 'month-switch')}
   </section>
@@ -42,15 +89,50 @@ export function dashboard(state, ui) {
     <article class="card stat"><span class="stat-label">Savings rate</span><span class="stat-value">${rate}%</span><span class="stat-sub">${rate >= 20 ? 'On track — above the 20% rule of thumb' : 'Below the 20% rule of thumb'}</span></article>
   </section>
 
+  <section class="kpi-row" aria-label="Household position">
+    <article class="card stat"><span class="stat-label">Net worth</span><span class="stat-value">${money(nw.netWorth)}</span><span class="stat-sub">cash ${money0(nw.cash)} − debts ${money0(nw.debts)}</span></article>
+    <article class="card stat"><span class="stat-label">Total saved · Jan–Nov</span><span class="stat-value">${money(totalSaved)}</span><span class="stat-sub">sum of all 11 monthly balances</span></article>
+    <article class="card stat"><span class="stat-label">Avg daily spend</span><span class="stat-value">${money(daily)}</span><span class="stat-sub">${monthLabel(m)} spending ÷ 18 days so far</span></article>
+    <article class="card stat"><span class="stat-label">Bills due this week</span><span class="stat-value">${dueWeek.length} · ${money0(dueWeekTotal)}</span><span class="stat-sub">due Nov 18–25, unpaid</span></article>
+  </section>
+
+  ${prev ? `<section class="card compare-strip" aria-label="This month versus last month">
+    <span class="eyebrow">This month vs ${monthLabel(MONTHS[idx - 1])}</span>
+    <div class="compare-cells">
+      <span>Income <strong>${money(t.income)}</strong> ${deltaLine(t.income, prev.income)}</span>
+      <span>Spending <strong>${money(t.expense)}</strong> ${deltaLine(t.expense, prev.expense)}</span>
+      <span>Savings rate <strong>${rate}%</strong> <span class="delta ${rate - prevRate > 0 ? 'up' : rate - prevRate < 0 ? 'down' : ''}">${rate - prevRate > 0 ? '▲' : rate - prevRate < 0 ? '▼' : '—'} ${Math.abs(Math.round((rate - prevRate) * 10) / 10)} pts vs last month</span></span>
+    </div>
+  </section>` : ''}
+
   <section class="grid-2">
     <article class="card">
-      <h2>Spending by category</h2>
-      <p class="muted">${monthLabel(m)} · ${money0(t.expense)} total</p>
+      ${sectionHead('Eleven months', 'Income vs spending', 'January – November 2026 · green income, gold spending')}
+      ${groupedBarChart(MONTHS.map((mo) => monthShort(mo)), income11, expense11)}
+      <p class="muted small">Savings rate by month: ${rates11.map((r, i) => `${monthShort(MONTHS[i])} ${r}%`).join(' · ')}</p>
+    </article>
+    <article class="card">
+      ${sectionHead('This month', 'Spending by category', `${monthLabel(m)} · ${money0(t.expense)} total`)}
       ${topCats.length ? barChart(topCats.map(([label, value]) => ({ label: label.length > 11 ? label.slice(0, 10) + '…' : label, value, color: CATEGORY_COLORS[label] || '#1e4d3b' }))) : '<p class="muted">No spending recorded this month yet.</p>'}
       <p class="muted small">Housing is fixed rent; the rest is where choices live.</p>
     </article>
+  </section>
+
+  <section class="grid-2">
     <article class="card">
-      <h2>Recent transactions</h2>
+      ${sectionHead('Bills', 'Upcoming bills', `As of ${formatDate(TODAY)} · unpaid first, nearest due date first`)}
+      ${upcoming.length ? `<ul class="bill-list">${upcoming.map((r) => `<li><span class="tx-main"><strong>${esc(r.bill.merchant)}</strong><small>${esc(r.bill.category)} · due ${monthShort(m)} ${r.bill.day}</small></span>${pill(r.status)}<span class="tx-amt">${r.bill.approximate ? '~' : ''}${money(r.bill.amount)}</span></li>`).join('')}</ul>` : '<p class="muted">Every bill this month is paid.</p>'}
+      <a class="btn ghost" href="#/bills">Track all bills →</a>
+    </article>
+    <article class="card">
+      ${sectionHead('Insights', 'What the numbers say', 'Generated automatically from your transactions')}
+      <ul class="insights">${insights.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
+    </article>
+  </section>
+
+  <section class="grid-2">
+    <article class="card">
+      ${sectionHead('Recent', 'Recent activity', 'Latest 8 transactions across all months')}
       <ul class="tx-list">${recent.map((x) => `
         <li><span class="tx-dot" style="background:${CATEGORY_COLORS[x.category] || '#1e4d3b'}"></span>
         <span class="tx-main"><strong>${esc(x.merchant)}</strong><small>${esc(x.category)} · ${formatDate(x.date)}</small></span>
@@ -58,19 +140,24 @@ export function dashboard(state, ui) {
       </ul>
       <a class="btn ghost" href="#/transactions">See all transactions →</a>
     </article>
+    <article class="card">
+      ${sectionHead('Watch list', 'Budget watch', 'Closest to — or over — the limit')}
+      ${budgets.map((b) => `<div class="budget-row"><div class="budget-top"><span>${esc(b.category)}</span><span>${money0(b.used)} of ${money0(b.budget)}</span></div>${progressBar(b.used, b.budget)}<small class="${b.remaining < 0 ? 'over-text' : 'muted'}">${b.remaining < 0 ? money0(-b.remaining) + ' over budget' : money0(b.remaining) + ' left'}</small></div>`).join('')}
+      <a class="btn ghost" href="#/budgets">Manage all budgets →</a>
+    </article>
   </section>
 
   <section class="grid-2">
     <article class="card">
-      <h2>Budget watch</h2>
-      ${budgets.map((b) => `<div class="budget-row"><div class="budget-top"><span>${esc(b.category)}</span><span>${money0(b.used)} of ${money0(b.budget)}</span></div>${progressBar(b.used, b.budget)}<small class="${b.remaining < 0 ? 'over-text' : 'muted'}">${b.remaining < 0 ? money0(-b.remaining) + ' over budget' : money0(b.remaining) + ' left'}</small></div>`).join('')}
-      <a class="btn ghost" href="#/budgets">Manage all budgets →</a>
+      ${sectionHead('Goals', 'Savings goals', `${money0(totalGoalsSaved(state))} saved across ${state.goals.length} goals · ${money0(avail)} available cash`)}
+      ${state.goals.slice(0, 3).map((g) => `<div class="budget-row"><div class="budget-top"><span>${esc(g.name)}</span><span>${money0(g.saved)} of ${money0(g.target)}</span></div>${progressBar(g.saved, g.target)}<small class="muted">${pct(g.saved, g.target)}% · ${g.saved >= g.target ? 'Goal reached 🎉' : money0(g.target - g.saved) + ' to go'}</small></div>`).join('')}
+      <a class="btn ghost" href="#/goals">View all ${state.goals.length} goals →</a>
     </article>
     <article class="card">
-      <h2>Savings goals</h2>
-      <p class="muted">${money0(totalGoalsSaved(state))} saved across ${state.goals.length} goals · ${money0(avail)} available cash</p>
-      ${state.goals.map((g) => `<div class="budget-row"><div class="budget-top"><span>${esc(g.name)}</span><span>${money0(g.saved)} of ${money0(g.target)}</span></div>${progressBar(g.saved, g.target)}<small class="muted">${pct(g.saved, g.target)}% · ${g.saved >= g.target ? 'Goal reached 🎉' : money0(g.target - g.saved) + ' to go'}</small></div>`).join('')}
-      <a class="btn ghost" href="#/goals">View goals →</a>
+      ${sectionHead('Position', 'Net worth at a glance', 'Cash on hand minus what the household owes')}
+      <p class="goal-amount"><span class="big">${money(nw.netWorth)}</span> <span class="muted">net worth</span></p>
+      <p class="muted small">Assets ${money(nw.cash)} (cash) · ${money(nw.earmarked)} of it earmarked for goals · Debts ${money(nw.debts)} (${DEBTS.map((d) => d.kind).join(' + ')})</p>
+      <a class="btn ghost" href="#/net-worth">Net worth &amp; debt payoff →</a>
     </article>
   </section>`;
 }
@@ -130,7 +217,7 @@ export function transactions(state, ui) {
   const exp = list.filter((t) => t.type === 'expense').reduce((s, t) => s + t.amount, 0);
 
   return `
-  <section class="page-head"><div><h1>Transactions</h1>
+  <section class="page-head"><div><p class="eyebrow">${state.transactions.length} transactions · Jan – Nov 2026</p><h1>Transactions</h1>
   <p class="lede">${list.length} shown · ${money(inc)} in, ${money(exp)} out · net ${money(inc - exp)}</p></div></section>
   ${txForm(state, ui)}
   <section class="card filters" aria-label="Filter transactions">
@@ -174,16 +261,17 @@ export function budgets(state, ui) {
   const totalUsed = rows.reduce((s, r) => s + r.used, 0);
   const over = rows.filter((r) => r.remaining < 0);
   return `
-  <section class="page-head"><div><h1>Budgets</h1>
+  <section class="page-head"><div><p class="eyebrow">13 categories · monthly limits</p><h1>Budgets</h1>
   <p class="lede">Monthly spending limits for ${monthLabel(m)}. ${over.length ? `${over.length} categor${over.length === 1 ? 'y is' : 'ies are'} over budget.` : 'Every category is within budget this month.'}</p></div>
   ${monthSelect(m, 'month-switch')}</section>
   <section class="stat-grid">
     <article class="card stat"><span class="stat-label">Total budgeted</span><span class="stat-value">${money(totalBudget)}</span></article>
     <article class="card stat"><span class="stat-label">Total spent</span><span class="stat-value">${money(totalUsed)}</span></article>
     <article class="card stat"><span class="stat-label">Remaining</span><span class="stat-value">${money(totalBudget - totalUsed)}</span><span class="stat-sub">${pct(totalUsed, totalBudget)}% of budget used</span></article>
+    <article class="card stat"><span class="stat-label">Over budget</span><span class="stat-value">${over.length} categor${over.length === 1 ? 'y' : 'ies'}</span><span class="stat-sub">${over.length ? over.map((r) => r.category).join(', ') : 'None this month'}</span></article>
   </section>
   <section class="card">
-    <h2>Budgets by category</h2>
+    ${sectionHead('By category', 'Budgets by category', 'Tap Edit budget to change a monthly limit — totals update everywhere.')}
     ${rows.map((r) => {
       const editing = ui.editingBudget === r.category;
       return `<div class="budget-row big">
@@ -203,7 +291,7 @@ export function goals(state, ui) {
   const avail = availableCash(state);
   const total = totalGoalsSaved(state);
   return `
-  <section class="page-head"><div><h1>Savings goals</h1>
+  <section class="page-head"><div><p class="eyebrow">${state.goals.length} goals · ${money0(total)} saved in total</p><h1>Savings goals</h1>
   <p class="lede">${money0(total)} saved in total · ${money0(avail)} available cash (all-time balance minus money already set aside for goals).</p></div></section>
   <section class="goal-grid">
     ${state.goals.map((g) => {
@@ -229,44 +317,194 @@ export function goals(state, ui) {
   </section>`;
 }
 
+export function bills(state, ui) {
+  const m = ui.month;
+  const s = billsSummary(state, m);
+  const rows = [...s.rows].sort((a, b) => a.bill.day - b.bill.day);
+  return `
+  <section class="page-head"><div><p class="eyebrow">${BILLS.length} recurring bills · status read from ${monthLabel(m)} transactions</p><h1>Bill tracker</h1>
+  <p class="lede">Every recurring bill, and whether the month's transactions show it as paid. Demo “today” is ${formatDate(TODAY)} — a bill whose day has passed unpaid is overdue. Mark as paid adds a real transaction dated ${formatDate(TODAY)}.</p></div>
+  ${monthSelect(m, 'month-switch')}</section>
+  <section class="stat-grid">
+    <article class="card stat"><span class="stat-label">Total bills · ${monthShort(m)}</span><span class="stat-value">${money(s.total)}</span><span class="stat-sub">${s.rows.length} bills</span></article>
+    <article class="card stat"><span class="stat-label">Paid</span><span class="stat-value">${money(s.paidTotal)}</span><span class="stat-sub">${s.paidCount} of ${s.rows.length} bills</span></article>
+    <article class="card stat"><span class="stat-label">Still to pay</span><span class="stat-value">${money(s.unpaidTotal)}</span><span class="stat-sub">${s.unpaidCount} bill${s.unpaidCount === 1 ? '' : 's'} left</span></article>
+    <article class="card stat"><span class="stat-label">Overdue</span><span class="stat-value">${s.rows.filter((r) => r.status === 'Overdue').length}</span><span class="stat-sub">${s.rows.filter((r) => r.status === 'Overdue').map((r) => r.bill.name).join(', ') || 'Nothing overdue'}</span></article>
+  </section>
+  <section class="card table-card">
+    ${sectionHead('All bills', 'Bills for ' + monthLabel(m), '“Paid” means a matching transaction exists in this month. Amounts marked ~ are approximate — the paid amount is the real transaction.')}
+    <table class="tx-table"><thead><tr><th>Due</th><th>Bill</th><th>Category</th><th class="num">Amount</th><th>Status</th><th></th></tr></thead><tbody>
+    ${rows.map((r) => `<tr>
+      <td>${monthShort(m)} ${r.bill.day}</td>
+      <td><strong>${esc(r.bill.merchant)}</strong><br><small class="muted">${esc(r.bill.note || r.bill.name)}</small></td>
+      <td><span class="chip" style="border-color:${CATEGORY_COLORS[r.bill.category] || '#1e4d3b'}">${esc(r.bill.category)}</span></td>
+      <td class="num">${r.bill.approximate && r.status !== 'Paid' ? '~' : ''}${money(r.status === 'Paid' ? r.amount : r.bill.amount)}</td>
+      <td>${pill(r.status)}${r.tx ? `<br><small class="muted">paid ${formatDate(r.tx.date)}</small>` : ''}</td>
+      <td class="row-actions">${r.status === 'Paid' ? '<span class="muted small">✓ Paid</span>' : `<button class="btn small primary" data-action="pay-bill" data-bill="${r.bill.id}">Mark as paid</button>`}</td>
+    </tr>`).join('')}
+    </tbody></table>
+  </section>`;
+}
+
+export function networth(state, ui) {
+  const nw = netWorth(state);
+  const trend = netWorthTrend(state);
+  const schedule = debtSchedule();
+  const totalDebt = totalDebtNow();
+  return `
+  <section class="page-head"><div><p class="eyebrow">Assets minus debts · Jan – Nov 2026</p><h1>Net worth &amp; debt payoff</h1>
+  <p class="lede">Cash on hand is the all-time balance of every transaction; debts are the scheduled balances. Payoff dates are a schedule — paying $320 a month on the auto loan and the $45 minimum on the card — not transactions.</p></div></section>
+  <section class="card networth-hero">
+    <span class="stat-label">Net worth · November 2026</span>
+    <p class="networth-big">${money(nw.netWorth)}</p>
+    <p class="muted">${money(nw.cash)} cash on hand − ${money(nw.debts)} debts · ${money(nw.earmarked)} of the cash is earmarked for savings goals</p>
+  </section>
+  <section class="grid-2">
+    <article class="card">
+      ${sectionHead('Assets', 'What the household holds', 'Cash is income minus spending over all 11 months.')}
+      <div class="budget-row"><div class="budget-top"><span>Cash on hand</span><span><strong>${money(nw.cash)}</strong></span></div><small class="muted">All-time balance, Jan – Nov 2026</small></div>
+      <div class="budget-row"><div class="budget-top"><span>Earmarked in savings goals</span><span><strong>${money(nw.earmarked)}</strong></span></div><small class="muted">${state.goals.length} goals — this money is set aside, not free to spend</small></div>
+      <div class="budget-row"><div class="budget-top"><span>Free cash (cash − earmarked)</span><span><strong>${money(availableCash(state))}</strong></span></div><small class="muted">Available for new goals or extra debt payments</small></div>
+    </article>
+    <article class="card">
+      ${sectionHead('Debts', 'What the household owes', `${money(totalDebt)} total · scheduled balances`)}
+      ${schedule.map((d) => `<div class="budget-row"><div class="budget-top"><span><strong>${esc(d.name)}</strong></span><span><strong>${money(d.remainingNov)}</strong></span></div>${progressBar(d.original - d.remainingNov, d.original)}<small class="muted">${money(d.monthlyPayment)}/month · ${d.monthsLeft} payments left · debt-free ${d.payoff.slice(0, 4)}-${d.payoff.slice(5)} (scheduled)</small></div>`).join('')}
+    </article>
+  </section>
+  <section class="card">
+    ${sectionHead('Eleven months', 'Net worth trend', 'Cumulative cash balance minus the debt balance each month — the auto loan falls $320 a month.')}
+    ${lineChart(trend.map((t) => ({ label: monthShort(t.month), value: t.netWorth })), { aria: 'Net worth by month', color: '#1e4d3b' })}
+    <p class="muted small">Net worth grew from ${money(trend[0].netWorth)} in January to ${money(trend[trend.length - 1].netWorth)} in November.</p>
+  </section>
+  <section class="card table-card">
+    ${sectionHead('Payoff plan', 'Debt payoff schedule', 'Scheduled, not transacted — these payments have not been made yet.')}
+    <table class="tx-table"><thead><tr><th>Debt</th><th class="num">Balance</th><th class="num">Monthly payment</th><th class="num">Payments left</th><th>Debt-free (scheduled)</th></tr></thead><tbody>
+    ${schedule.map((d) => `<tr><td><strong>${esc(d.name)}</strong><br><small class="muted">${esc(d.note || '')}</small></td><td class="num">${money(d.remainingNov)}</td><td class="num">${money(d.monthlyPayment)}</td><td class="num">${d.monthsLeft}</td><td>${d.payoff.slice(0, 4)}-${d.payoff.slice(5)}</td></tr>`).join('')}
+    </tbody></table>
+  </section>`;
+}
+
 export function reports(state, ui) {
   const m = ui.month;
   const spent = spendingByCategory(state, m);
   const cats = Object.entries(spent).sort((a, b) => b[1] - a[1]);
   const totalSpent = cats.reduce((s, [, v]) => s + v, 0);
-  const income6 = MONTHS.map((mo) => monthTotals(state, mo).income);
-  const expense6 = MONTHS.map((mo) => monthTotals(state, mo).expense);
+  const income11 = MONTHS.map((mo) => monthTotals(state, mo).income);
+  const expense11 = MONTHS.map((mo) => monthTotals(state, mo).expense);
   const rates = MONTHS.map((mo) => ({ month: mo, rate: savingsRate(state, mo) }));
   const best = [...rates].sort((a, b) => b.rate - a.rate)[0];
   const worst = [...rates].sort((a, b) => a.rate - b.rate)[0];
   const biggest = cats[0];
-  const avgSpend = Math.round(expense6.reduce((s, v) => s + v, 0) / expense6.length);
+  const avgSpend = Math.round(expense11.reduce((s, v) => s + v, 0) / expense11.length);
+  const income = monthTotals(state, m).income;
+
+  // Monthly comparison A vs B.
+  const a = ui.compareA || CURRENT_MONTH;
+  const b = ui.compareB || '2026-10';
+  const ta = monthTotals(state, a);
+  const tb = monthTotals(state, b);
+  const ra = savingsRate(state, a);
+  const rb = savingsRate(state, b);
+  const topA = Object.entries(spendingByCategory(state, a)).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  const topB = Object.entries(spendingByCategory(state, b)).sort((x, y) => y[1] - x[1]).slice(0, 3);
+  const cmpRow = (label, va, vb, fmt) => {
+    const d = vb ? Math.round(((va - vb) / vb) * 1000) / 10 : 0;
+    return `<tr><td>${label}</td><td class="num">${fmt(va)}</td><td class="num">${fmt(vb)}</td><td class="num ${d > 0 ? 'up-text' : d < 0 ? 'down-text' : ''}">${d > 0 ? '+' : ''}${d}%</td></tr>`;
+  };
+
+  // Category deep-dive.
+  const diveCat = ui.deepDive || 'Groceries';
+  const diveTrend = categoryMonthly(state, diveCat);
+  const diveMerchants = topMerchantsForCategory(state, diveCat);
+  const diveTx = state.transactions
+    .filter((t) => t.type === 'expense' && t.category === diveCat && t.date.slice(0, 7) === m)
+    .sort((x, y) => (x.date < y.date ? 1 : -1));
+
+  // Top merchants + weekday/weekend.
+  const top10 = topMerchants(state, 10);
+  const top10Max = Math.max(1, ...top10.map((x) => x.amount));
+  const ww = weekdayWeekend(state);
+  const wwTotal = ww.weekday + ww.weekend;
+
   const insights = [];
   if (biggest) insights.push(`Biggest category in ${monthLabel(m)}: ${biggest[0]} at ${money(biggest[1])} — ${pct(biggest[1], totalSpent)}% of all spending. Housing (rent) is fixed, so the flexible lever is ${cats.find(([c]) => c !== 'Housing')?.[0] || 'groceries'}.`);
   if (best) insights.push(`Most frugal month: ${monthLabel(best.month)} with a ${best.rate}% savings rate.`);
   if (worst && worst.month !== best.month) insights.push(`Tightest month: ${monthLabel(worst.month)} with a ${worst.rate}% savings rate.`);
-  insights.push(`Average monthly spending over the last 6 months: ${money0(avgSpend)}. ${monthLabel(m)} spending of ${money0(totalSpent)} is ${totalSpent > avgSpend ? 'above' : 'below'} that average.`);
-  const income = monthTotals(state, m).income;
+  insights.push(`Average monthly spending over the last 11 months: ${money0(avgSpend)}. ${monthLabel(m)} spending of ${money0(totalSpent)} is ${totalSpent > avgSpend ? 'above' : 'below'} that average.`);
   insights.push(`Income in ${monthLabel(m)} was ${money0(income)} against ${money0(totalSpent)} of spending — a ${savingsRate(state, m)}% savings rate.`);
+  if (top10[0]) insights.push(`Most-paid merchant all year: ${top10[0].merchant} at ${money(top10[0].amount)} — ${pct(top10[0].amount, totalsAllTime(state).expense)}% of all spending since January.`);
+  insights.push(`Weekday spending (${money0(ww.weekday)}) is ${ww.weekday > ww.weekend ? 'higher' : 'lower'} than weekend spending (${money0(ww.weekend)}) — ${pct(ww.weekend, wwTotal)}% of spending lands on Saturdays and Sundays.`);
+  const nwTrend = netWorthTrend(state);
+  insights.push(`Net worth rose from ${money(nwTrend[0].netWorth)} in January to ${money(nwTrend[nwTrend.length - 1].netWorth)} in November — ${money(nwTrend[nwTrend.length - 1].netWorth - nwTrend[0].netWorth)} in eleven months.`);
 
   return `
-  <section class="page-head"><div><h1>Reports</h1>
-  <p class="lede">Six months of the Marlow household, June – November 2026.</p></div>
+  <section class="page-head"><div><p class="eyebrow">Eleven months · Jan – Nov 2026 · ${state.transactions.length} transactions</p><h1>Reports</h1>
+  <p class="lede">Eleven months of the Marlow household, January – November 2026.</p></div>
   ${monthSelect(m, 'month-switch')}</section>
+
   <section class="grid-2">
     <article class="card">
-      <h2>Income vs spending — 6 months</h2>
+      ${sectionHead('Eleven months', 'Income vs spending', 'Green income, gold spending')}
       <p class="muted small"><span class="legend-dot" style="background:#1e4d3b"></span> Income &nbsp; <span class="legend-dot" style="background:#c9a227"></span> Spending</p>
-      ${groupedBarChart(MONTHS.map((mo) => monthShort(mo)), income6, expense6)}
+      ${groupedBarChart(MONTHS.map((mo) => monthShort(mo)), income11, expense11)}
     </article>
     <article class="card">
-      <h2>Where the money went — ${monthLabel(m)}</h2>
+      ${sectionHead('This month', 'Where the money went', monthLabel(m))}
       ${cats.length ? donutChart(cats.map(([label, value]) => ({ label, value, color: CATEGORY_COLORS[label] || '#1e4d3b' }))) : '<p class="muted">No spending this month.</p>'}
       <ul class="legend">${cats.map(([label, value]) => `<li><span class="legend-dot" style="background:${CATEGORY_COLORS[label] || '#1e4d3b'}"></span>${esc(label)} — ${money0(value)} (${pct(value, totalSpent)}%)</li>`).join('')}</ul>
     </article>
   </section>
+
   <section class="card">
-    <h2>What the numbers say</h2>
+    ${sectionHead('Compare', 'Monthly comparison', 'Pick any two months — the table shows income, spending, savings rate and the top 3 categories for each.')}
+    <div class="filters">
+      <label>Month A <select data-action="compare-a">${MONTHS.map((mo) => `<option value="${mo}"${mo === a ? ' selected' : ''}>${monthLabel(mo)}</option>`).join('')}</select></label>
+      <label>Month B <select data-action="compare-b">${MONTHS.map((mo) => `<option value="${mo}"${mo === b ? ' selected' : ''}>${monthLabel(mo)}</option>`).join('')}</select></label>
+    </div>
+    <div class="table-card"><table class="tx-table compare-table"><thead><tr><th></th><th class="num">${monthLabel(a)}</th><th class="num">${monthLabel(b)}</th><th class="num">Δ (A vs B)</th></tr></thead><tbody>
+      ${cmpRow('Income', ta.income, tb.income, money)}
+      ${cmpRow('Spending', ta.expense, tb.expense, money)}
+      ${cmpRow('Left over', ta.balance, tb.balance, money)}
+      <tr><td>Savings rate</td><td class="num">${ra}%</td><td class="num">${rb}%</td><td class="num">${ra - rb > 0 ? '+' : ''}${Math.round((ra - rb) * 10) / 10} pts</td></tr>
+      <tr><td>Top category</td><td class="num">${topA[0] ? `${esc(topA[0][0])} ${money0(topA[0][1])}` : '—'}</td><td class="num">${topB[0] ? `${esc(topB[0][0])} ${money0(topB[0][1])}` : '—'}</td><td class="num">—</td></tr>
+      <tr><td>2nd category</td><td class="num">${topA[1] ? `${esc(topA[1][0])} ${money0(topA[1][1])}` : '—'}</td><td class="num">${topB[1] ? `${esc(topB[1][0])} ${money0(topB[1][1])}` : '—'}</td><td class="num">—</td></tr>
+      <tr><td>3rd category</td><td class="num">${topA[2] ? `${esc(topA[2][0])} ${money0(topA[2][1])}` : '—'}</td><td class="num">${topB[2] ? `${esc(topB[2][0])} ${money0(topB[2][1])}` : '—'}</td><td class="num">—</td></tr>
+    </tbody></table></div>
+  </section>
+
+  <section class="grid-2">
+    <article class="card">
+      ${sectionHead('Deep-dive', 'Category deep-dive', 'Monthly trend, top merchants and this month’s transactions for one category.')}
+      <label class="month-switch">Category <select data-action="deep-dive" aria-label="Choose category">${EXPENSE_CATEGORIES.map((c) => `<option${c === diveCat ? ' selected' : ''}>${c}</option>`).join('')}</select></label>
+      ${barChart(diveTrend.map((d) => ({ label: monthShort(d.month), value: d.amount, color: CATEGORY_COLORS[diveCat] || '#1e4d3b' })))}
+      <p class="muted small">Top merchants in ${esc(diveCat)} (all-time): ${diveMerchants.map((x) => `${esc(x.merchant)} ${money0(x.amount)}`).join(' · ') || '—'}</p>
+      <p class="muted small">${diveTx.length} ${esc(diveCat)} transaction${diveTx.length === 1 ? '' : 's'} in ${monthLabel(m)} — ${money0(diveTx.reduce((s, t) => s + t.amount, 0))} total.</p>
+    </article>
+    <article class="card">
+      ${sectionHead('Eleven months', 'Savings rate trend', 'Saved ÷ income, month by month')}
+      ${lineChart(rates.map((r) => ({ label: monthShort(r.month), value: r.rate })), { aria: 'Savings rate by month', color: '#c9a227', format: (v) => `${v}%` })}
+      <p class="muted small">Best: ${monthLabel(best.month)} ${best.rate}% · Tightest: ${monthLabel(worst.month)} ${worst.rate}%</p>
+    </article>
+  </section>
+
+  <section class="grid-2">
+    <article class="card">
+      ${sectionHead('All-time', 'Top merchants', 'By total spending, January – November 2026')}
+      <ul class="merchant-bars">${top10.map((x) => `<li><span class="merchant-name">${esc(x.merchant)}</span><span class="merchant-bar"><span style="width:${Math.round((x.amount / top10Max) * 100)}%"></span></span><span class="merchant-amt">${money0(x.amount)}</span></li>`).join('')}</ul>
+    </article>
+    <article class="card">
+      ${sectionHead('Habits', 'Weekday vs weekend', 'All spending since January, split by the day it happened')}
+      <div class="stat-grid two" style="margin-bottom:0.75rem">
+        <div class="stat"><span class="stat-label">Weekdays</span><span class="stat-value" style="font-size:1.5rem">${money(ww.weekday)}</span><span class="stat-sub">${pct(ww.weekday, wwTotal)}% of spending</span></div>
+        <div class="stat"><span class="stat-label">Weekends</span><span class="stat-value" style="font-size:1.5rem">${money(ww.weekend)}</span><span class="stat-sub">${pct(ww.weekend, wwTotal)}% of spending</span></div>
+      </div>
+      <div class="bar" style="height:14px"><span class="ok" style="width:${pct(ww.weekday, wwTotal)}%"></span></div>
+      <p class="muted small">Green = weekday share. Weekend spending is ${money(ww.weekend)} of ${money(wwTotal)} total.</p>
+    </article>
+  </section>
+
+  <section class="card">
+    ${sectionHead('Insights', 'What the numbers say', `${insights.length} findings, computed from the same transactions`)}
     <ul class="insights">${insights.map((i) => `<li>${esc(i)}</li>`).join('')}</ul>
     <div class="table-card"><table class="tx-table"><thead><tr><th>Month</th><th class="num">Income</th><th class="num">Spending</th><th class="num">Saved</th><th class="num">Savings rate</th></tr></thead><tbody>
     ${MONTHS.map((mo) => { const t = monthTotals(state, mo); return `<tr><td>${monthLabel(mo)}</td><td class="num">${money(t.income)}</td><td class="num">${money(t.expense)}</td><td class="num">${money(t.balance)}</td><td class="num">${savingsRate(state, mo)}%</td></tr>`; }).join('')}

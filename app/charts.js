@@ -42,6 +42,32 @@ export function groupedBarChart(months, income, expense, opts = {}) {
     + `<line x1="0" y1="${height - 44}" x2="${width}" y2="${height - 44}" stroke="#e3ddd0" stroke-width="1"/></svg>`;
 }
 
+export function lineChart(items, opts = {}) {
+  // items: [{label, value}] — a single line with dots and value labels.
+  const width = opts.width || 560;
+  const height = opts.height || 240;
+  const values = items.map((i) => i.value);
+  const min = opts.min !== undefined ? opts.min : Math.min(0, ...values);
+  const max = Math.max(1, ...values);
+  const span = Math.max(1, max - min);
+  const padL = 8, padR = 8, top = 26, base = height - 34;
+  const x = (i) => padL + (i * (width - padL - padR)) / Math.max(1, items.length - 1);
+  const y = (v) => top + (1 - (v - min) / span) * (base - top);
+  const fmt = opts.format || money0;
+  const color = opts.color || '#1e4d3b';
+  let pts = '';
+  let dots = '';
+  items.forEach((it, i) => {
+    pts += `${i === 0 ? 'M' : 'L'}${x(i).toFixed(1)},${y(it.value).toFixed(1)} `;
+    dots += `<circle cx="${x(i)}" cy="${y(it.value)}" r="4" fill="${color}"><title>${esc(it.label)}: ${fmt(it.value)}</title></circle>`
+      + `<text x="${x(i)}" y="${y(it.value) - 9}" text-anchor="middle" font-size="10" fill="#1c1a17">${fmt(it.value)}</text>`
+      + `<text x="${x(i)}" y="${height - 16}" text-anchor="middle" font-size="11" fill="#6b655c">${esc(it.label)}</text>`;
+  });
+  return `<svg viewBox="0 0 ${width} ${height}" width="100%" role="img" aria-label="${esc(opts.aria || 'Line chart')}" style="display:block">`
+    + `<line x1="0" y1="${base}" x2="${width}" y2="${base}" stroke="#e3ddd0" stroke-width="1"/>`
+    + `<path d="${pts}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg>`;
+}
+
 export function donutChart(items, opts = {}) {
   // items: [{label, value, color}] — slices with a centre total.
   const size = opts.size || 240;
