@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ledger House — Household Budget</title>
+<meta name="description" content="Ledger House: a calm, clear household budget for the Marlow family — track income and spending, set budgets, and reach savings goals.">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="#/">Ledger <span>House</span></a>
+    <span class="household">The Marlow Household · November 2026</span>
+  </div>
+  <nav aria-label="Main navigation">
+    <ul>
+      <li><a href="#/" data-nav="dashboard">Dashboard</a></li>
+      <li><a href="#/transactions" data-nav="transactions">Transactions</a></li>
+      <li><a href="#/budgets" data-nav="budgets">Budgets</a></li>
+      <li><a href="#/goals" data-nav="goals">Savings Goals</a></li>
+      <li><a href="#/reports" data-nav="reports">Reports</a></li>
+    </ul>
+  </nav>
+</header>
+<main id="app"></main>
+<footer class="site-footer">
+  <span>Ledger House — a household budget that adds up. Demo data lives only in your browser.</span>
+  <button type="button" class="btn ghost small" data-action="reset-demo">Reset demo data</button>
+</footer>
+</body>
+</html>
